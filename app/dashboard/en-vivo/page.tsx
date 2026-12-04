@@ -15,7 +15,7 @@ import { useEstadoConexiones } from "@/components/en-vivo/conexiones-en-vivo";
 import { useAuth } from "@/hooks/use-auth";
 import { useProveedoresActivos } from "@/hooks/use-proveedores-activos";
 import type { Formato, Pieza } from "@/lib/en-vivo/tipos";
-import { textoInstagram } from "@/lib/en-vivo/texto-instagram";
+import { contarCaracteres, MAXIMO_TEXTO, textoInstagram } from "@/lib/en-vivo/texto-instagram";
 
 type FotoPropia = { datos: string; nombre: string };
 type Red = "facebook" | "instagram";
@@ -474,6 +474,7 @@ function EnVivo() {
                   ) : (
                     <p className="whitespace-pre-wrap text-sm text-gray-800">{pieza?.texto ?? textoPrevio}</p>
                   )}
+                  <ContadorTexto texto={pieza?.texto ?? textoPrevio ?? ""} />
                 </div>
                 {pieza?.imagen ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -563,5 +564,18 @@ function EnVivo() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Caracteres del texto del post. Se puede pasar de 2.000; si pasa, se pone rojo. */
+function ContadorTexto({ texto }: { texto: string }) {
+  const largo = contarCaracteres(texto);
+  const pasa = largo > MAXIMO_TEXTO;
+  const n = (x: number) => x.toLocaleString("es-CO");
+  return (
+    <p className={`text-right text-xs ${pasa ? "font-medium text-red-600" : "text-gray-400"}`} aria-live="polite">
+      {n(largo)} / {n(MAXIMO_TEXTO)} caracteres
+      {pasa && ` · sobran ${n(largo - MAXIMO_TEXTO)}`}
+    </p>
   );
 }

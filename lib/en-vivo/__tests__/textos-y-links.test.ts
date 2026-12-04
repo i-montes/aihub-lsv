@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { validarUrl } from "../nota";
 import { firmaValida, urlPublica } from "../publico";
-import { textoInstagram } from "../texto-instagram";
+import { contarCaracteres, MAXIMO_TEXTO, textoInstagram } from "../texto-instagram";
 import { puedeVerHerramienta, seMuestraEnNavegacion } from "@/lib/organizaciones/herramientas";
 
 describe("texto para Instagram", () => {
@@ -21,6 +21,15 @@ describe("texto para Instagram", () => {
     const t = textoInstagram("🙂".repeat(3000), "");
     expect(Array.from(t)).toHaveLength(2200);
     expect(t.endsWith("🙂")).toBe(true);
+  });
+});
+
+describe("contador de caracteres del texto", () => {
+  it("cuenta emojis y tildes como un carácter", () => {
+    expect(contarCaracteres("")).toBe(0);
+    expect(contarCaracteres("Petró")).toBe(5);
+    expect(contarCaracteres("🙂🇨🇴a")).toBe(4); // la bandera son dos símbolos regionales
+    expect(contarCaracteres("a".repeat(2500))).toBeGreaterThan(MAXIMO_TEXTO);
   });
 });
 
