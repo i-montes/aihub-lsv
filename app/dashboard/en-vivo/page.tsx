@@ -14,13 +14,19 @@ import { AvisoErrorProveedores } from "@/components/tools/aviso-error-proveedore
 import { useEstadoConexiones } from "@/components/en-vivo/conexiones-en-vivo";
 import { useAuth } from "@/hooks/use-auth";
 import { useProveedoresActivos } from "@/hooks/use-proveedores-activos";
-import type { Pieza } from "@/lib/en-vivo/tipos";
+import type { Formato, Pieza } from "@/lib/en-vivo/tipos";
 import { textoInstagram } from "@/lib/en-vivo/texto-instagram";
 
 type FotoPropia = { datos: string; nombre: string };
 type Red = "facebook" | "instagram";
 const REDES: Red[] = ["facebook", "instagram"];
 const NOMBRE_RED: Record<Red, string> = { facebook: "Facebook", instagram: "Instagram" };
+const FORMATOS: { valor: Formato; nombre: string }[] = [
+  { valor: "en-vivo", nombre: "En Vivo" },
+  { valor: "silla-nacional", nombre: "Silla Nacional" },
+];
+/** Comienzo del nombre de los archivos descargados y publicados. */
+const PREFIJO: Record<Formato, string> = { "en-vivo": "envivo", "silla-nacional": "silla-nacional" };
 
 /** Reduce la foto en el navegador antes de subirla: el cuerpo de una petición en Vercel no pasa de 4,5 MB. */
 async function reducirFoto(archivo: File): Promise<FotoPropia> {
@@ -82,6 +88,7 @@ function EnVivo() {
   const parametros = useSearchParams();
 
   const [url, setUrl] = useState("");
+  const [formato, setFormato] = useState<Formato>("en-vivo");
   const [foto, setFoto] = useState<FotoPropia | null>(null);
   const [pasos, setPasos] = useState<string[]>([]);
   const [trabajando, setTrabajando] = useState(false);
@@ -121,7 +128,8 @@ function EnVivo() {
       const r = await fetch("/api/en-vivo/generar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, foto: fotoPropia, texto: textoActual ?? null }),
+        // "Cambiar foto" sigue en el formato de la pieza.
+        body: JSON.stringify({ url, foto: fotoPropia, texto: textoActual ?? null, formato: pieza && textoActual !== undefined ? pieza.formato : formato }),
       });
       await leerPasos(r, (e) => {
         if (e.tipo === "progreso") setPasos((p) => [...p, e.paso]);
@@ -136,6 +144,31 @@ function EnVivo() {
       toast.error(e instanceof Error ? e.message : "No se pudo armar la pieza.");
       // Si falla "cambiar foto", se queda la pieza que había.
       if (anterior) setPieza(anterior);
+    } finally {
+      setTrabajando(false);
+    }
+  };
+
+  /** Con pieza, cambiar de formato la rehace en el otro (sin el modelo); sin pieza, sólo se elige. */
+  const elegirFormato = async (nuevo: Formato) => {
+    setFormato(nuevo);
+    if (!pieza || pieza.formato === nuevo) return;
+    setTrabajando(true);
+    setPasos([]);
+    try {
+      const r = await fetch("/api/en-vivo/formato", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pieza, formato: nuevo, analyticsId }),
+      });
+      await leerPasos(r, (e) => {
+        if (e.tipo === "progreso") setPasos((p) => [...p, e.paso]);
+        if (e.tipo === "resultado") setPieza(e.pieza);
+        if (e.tipo === "error") throw new Error(e.mensaje);
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo cambiar el formato.");
+      setFormato(pieza.formato ?? "en-vivo");
     } finally {
       setTrabajando(false);
     }
@@ -186,7 +219,7 @@ function EnVivo() {
           texto: pieza.texto,
           url: pieza.url,
           redes: elegidas,
-          nombre: `envivo-${slug(pieza.titularNota)}`,
+          nombre: `${prefijo}-${slug(pieza.titularNota)}`,
           analyticsId,
         }),
       });
@@ -258,6 +291,7 @@ function EnVivo() {
   // Ya no queda ninguna red conectada por publicar: sólo se muestran los links.
   const todoPublicado = publicadasLista.length > 0 && !REDES.some((r) => listo[r] && !publicadas[r]);
   const avisos = pieza ? [...pieza.avisos, ...pieza.avisosGeometria] : [];
+  const prefijo = PREFIJO[pieza?.formato ?? formato];
 
   return (
     <div className="container py-8">
@@ -299,6 +333,24 @@ function EnVivo() {
           {/* Entrada */}
           <div className="space-y-4 lg:col-span-2">
             <div className="space-y-4 rounded-xl border bg-card p-6 shadow-sm">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-gray-700">Formato</label>
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1" role="radiogroup" aria-label="Formato">
+                  {FORMATOS.map((f) => (
+                    <button
+                      key={f.valor}
+                      type="button"
+                      role="radio"
+                      aria-checked={formato === f.valor}
+                      onClick={() => elegirFormato(f.valor)}
+                      disabled={trabajando}
+                      className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${formato === f.valor ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900"} disabled:opacity-60`}
+                    >
+                      {f.nombre}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium text-gray-700">Link de la nota</label>
                 <Input
@@ -463,12 +515,12 @@ function EnVivo() {
                           <Send className="mr-2 h-4 w-4" /> Publicar
                         </Button>
                         {pieza.imagen && (
-                          <a href={`/api/en-vivo/archivo/${pieza.imagen}?descargar=envivo-${slug(pieza.titularNota)}${analyticsId != null ? `&analytics=${analyticsId}` : ""}`}>
+                          <a href={`/api/en-vivo/archivo/${pieza.imagen}?descargar=${prefijo}-${slug(pieza.titularNota)}${analyticsId != null ? `&analytics=${analyticsId}` : ""}`}>
                             <Button size="sm" variant="outline"><Download className="mr-2 h-4 w-4" /> Descargar</Button>
                           </a>
                         )}
                         {evidencia && (
-                          <a href={`/api/en-vivo/archivo/${evidencia}?descargar=envivo-${slug(pieza.titularNota)}-2`}>
+                          <a href={`/api/en-vivo/archivo/${evidencia}?descargar=${prefijo}-${slug(pieza.titularNota)}-2`}>
                             <Button size="sm" variant="outline"><Download className="mr-2 h-4 w-4" /> Descargar segunda</Button>
                           </a>
                         )}

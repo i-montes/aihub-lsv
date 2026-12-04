@@ -5,18 +5,12 @@ import { verificarAccesoEnVivo } from "@/lib/en-vivo/acceso";
 import { aplicarCambios } from "@/lib/en-vivo/cambios";
 import { jsonError, respuestaPorPasos } from "@/lib/en-vivo/flujo";
 import { contextoModelo, SinProveedorError, totalUso } from "@/lib/en-vivo/modelo";
-import { armar, piezaConfiable } from "@/lib/en-vivo/pieza";
+import { armar, esPieza, piezaConfiable } from "@/lib/en-vivo/pieza";
 import type { Pieza } from "@/lib/en-vivo/tipos";
 import { ProveedorNoConfiguradoError } from "@/lib/proveedores/configuracion";
 
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
-
-/** Lo mínimo para no armar sobre basura: la pieza la manda el navegador. */
-function esPieza(p: unknown): p is Pieza {
-  const x = p as Pieza | null;
-  return !!x && typeof x.url === "string" && typeof x.titular === "string" && typeof x.texto === "string" && Array.isArray(x.cabezas) && Array.isArray(x.etiquetas) && !!x.ajustes;
-}
 
 export async function POST(request: NextRequest) {
   const { negado, organizationId, userId } = await verificarAccesoEnVivo();

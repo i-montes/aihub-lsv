@@ -31,12 +31,25 @@ const HOLGURA = 12;
 // No se redimensiona: el conector de la API no puede recortar, y al cambiar el ancho la flecha se descentra.
 const RECUADRO = { width: 440, height: 100 };
 
-// Elementos fijos de la plantilla que una etiqueta no puede tapar.
-const ZONAS_FIJAS: Caja[] = [
-  { x1: 725, y1: 62, x2: 1026, y2: 108 }, // logo
-  { x1: 66, y1: 781, x2: 345, y2: 839 }, // etiqueta enVivo
-  { x1: 68, y1: 831, x2: 1000, y2: ALTO }, // titular
-];
+/** La pieza En Vivo o la de Silla Nacional: misma foto, otra capa fija y otro titular. */
+export type Formato = "en-vivo" | "silla-nacional";
+export const FORMATOS: Formato[] = ["en-vivo", "silla-nacional"];
+export const esFormato = (v: unknown): v is Formato => FORMATOS.includes(v as Formato);
+
+// Elementos fijos de cada plantilla que una etiqueta no puede tapar.
+const LOGO: Caja = { x1: 725, y1: 62, x2: 1026, y2: 108 };
+const ZONAS_FIJAS: Record<Formato, Caja[]> = {
+  "en-vivo": [
+    LOGO,
+    { x1: 66, y1: 781, x2: 345, y2: 839 }, // etiqueta enVivo
+    { x1: 68, y1: 831, x2: 1000, y2: ALTO }, // titular
+  ],
+  "silla-nacional": [
+    LOGO,
+    { x1: 55, y1: 782, x2: 436, y2: 830 }, // recuadro HISTORIA
+    { x1: 55, y1: 828, x2: 988, y2: ALTO }, // titular
+  ],
+};
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const limitar = (n: number, min: number, max: number) => Math.min(Math.max(n, min), max);
@@ -80,6 +93,7 @@ export function componer(
   alto: number,
   cabezas: Caja[],
   pedidas: { persona: string; cargo: string; indice: number }[],
+  formato: Formato = "en-vivo",
 ) {
   const conEtiqueta = pedidas.map((p) => cabezas[p.indice]);
   const focos =
@@ -103,6 +117,7 @@ export function componer(
     const r = ubicarEtiquetas(
       visibles.map((p) => ({ persona: p.persona, cargo: p.cargo, cabeza: enEl[p.indice] })),
       enEl,
+      formato,
     );
     // Una flecha que apunta vale más que una etiqueta al lado, y la del protagonista (la primera) vale doble.
     const puntaje = r.etiquetas.reduce(
@@ -153,7 +168,12 @@ function armar(
 // Coloca cada etiqueta para que la punta de la flecha toque la cabeza: primero debajo de la
 // barbilla (grupo con flecha arriba), si no cabe encima de la cabeza (grupo con flecha abajo). Se corre a los lados
 // mientras la flecha siga sobre el 60 % central de la cabeza.
-export function ubicarEtiquetas(pedidas: { persona: string; cargo: string; cabeza: Caja }[], todas: Caja[]) {
+export function ubicarEtiquetas(
+  pedidas: { persona: string; cargo: string; cabeza: Caja }[],
+  todas: Caja[],
+  formato: Formato = "en-vivo",
+) {
+  const fijas = ZONAS_FIJAS[formato];
   const puestas: Caja[] = [];
   const etiquetas: Etiqueta[] = [];
   const avisos: string[] = [];
@@ -172,7 +192,7 @@ export function ubicarEtiquetas(pedidas: { persona: string; cargo: string; cabez
       c.y1 >= MARGEN &&
       c.y2 <= ALTO - MARGEN &&
       !choca(c, h) &&
-      !ZONAS_FIJAS.some((z) => choca(c, z, HOLGURA)) &&
+      !fijas.some((z) => choca(c, z, HOLGURA)) &&
       !otras.some((o) => choca(c, o, 6)) &&
       !puestas.some((o) => choca(c, o, HOLGURA));
 
@@ -248,8 +268,9 @@ export function componerConAjustes(
   cabezas: Caja[],
   pedidas: { persona: string; cargo: string; indice: number }[],
   ajustes: Ajustes = SIN_AJUSTES,
+  formato: Formato = "en-vivo",
 ) {
-  let r = componer(ancho, alto, cabezas, pedidas);
+  let r = componer(ancho, alto, cabezas, pedidas, formato);
 
   if (ajustes.foto.dx || ajustes.foto.dy) {
     const e: Encuadre = {
@@ -261,6 +282,7 @@ export function componerConAjustes(
     const u = ubicarEtiquetas(
       pedidas.map((p) => ({ persona: p.persona, cargo: p.cargo, cabeza: enEl[p.indice] })),
       enEl,
+      formato,
     );
     r = { ...r, encuadre: e, cabezas: enEl, etiquetas: u.etiquetas, avisos: u.avisos };
   }

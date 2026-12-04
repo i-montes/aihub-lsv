@@ -94,6 +94,31 @@ describe("plantilla", () => {
     LENTO,
   );
 
+  it(
+    "Silla Nacional: otra capa (sillas azules, recuadro HISTORIA) y el titular más a la izquierda",
+    async () => {
+      const foto = await pngLiso(1080, 1350);
+      const titular = "El Congreso hunde la reforma laboral";
+      const vacia = await dibujarBase(foto, "", "silla-nacional");
+      const nacional = await dibujarBase(foto, titular, "silla-nacional");
+      const enVivo = await dibujarBase(foto, "", "en-vivo");
+      expect(await medidas(nacional.png)).toEqual({ width: 1080, height: 1350 });
+      expect(nacional.avisos).toEqual([]);
+      // El recuadro HISTORIA es azul: en En Vivo, en ese lugar, no hay azul.
+      const azul = async (png: Buffer) => {
+        const { data } = await sharp(png).extract({ left: 360, top: 790, width: 60, height: 30 }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+        let n = 0;
+        for (let i = 0; i < data.length; i += 3) if (data[i + 2] > 180 && data[i] < 120) n++;
+        return n / (data.length / 3);
+      };
+      expect(await azul(vacia.png)).toBeGreaterThan(0.8);
+      expect(await azul(enVivo.png)).toBeLessThan(0.1);
+      // El titular de Silla Nacional empieza en x 58: entre 58 y 68 ya hay letra (en En Vivo empieza en 68).
+      expect(await diferencia(nacional.png, vacia.png, { left: 58, top: 850, width: 10, height: 90 })).toBeGreaterThan(5);
+    },
+    LENTO,
+  );
+
   it("sin etiquetas devuelve la base tal cual", async () => {
     const base = await pngLiso(1080, 1350);
     expect(await dibujarEtiquetas(base, [])).toBe(base);

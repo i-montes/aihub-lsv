@@ -1,4 +1,6 @@
-import type { Ajustes, Caja, Encuadre, Etiqueta } from "@/lib/en-vivo/geometria";
+import type { Ajustes, Caja, Encuadre, Etiqueta, Formato } from "@/lib/en-vivo/geometria";
+
+export type { Formato };
 
 /** Lo que se lee de la nota. */
 export type Nota = {
@@ -25,6 +27,8 @@ export type EtiquetaPedida = { indice: number; persona: string; cargo: string };
  * (ver almacen.ts), nunca en el cuerpo.
  */
 export type Pieza = {
+  /** En Vivo o Silla Nacional: cambia la capa fija y el titular, no la foto ni el texto. */
+  formato: Formato;
   url: string;
   /** Titular de la nota, para el nombre del archivo y las analíticas. */
   titularNota: string;

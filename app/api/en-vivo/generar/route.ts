@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { AnalyticsEnVivoService } from "@/lib/analytics";
 import { verificarAccesoEnVivo } from "@/lib/en-vivo/acceso";
 import { jsonError, respuestaPorPasos } from "@/lib/en-vivo/flujo";
+import { esFormato } from "@/lib/en-vivo/geometria";
 import { contextoModelo, SinProveedorError, totalUso } from "@/lib/en-vivo/modelo";
 import { generar } from "@/lib/en-vivo/pieza";
 import { ProveedorNoConfiguradoError } from "@/lib/proveedores/configuracion";
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
         url: body.url,
         foto: body.foto?.datos ? { datos: String(body.foto.datos), nombre: String(body.foto.nombre ?? "foto") } : null,
         texto: typeof body.texto === "string" ? body.texto : null,
+        formato: esFormato(body.formato) ? body.formato : "en-vivo",
       },
       organizationId,
       ctx,
@@ -45,6 +47,7 @@ export async function POST(request: NextRequest) {
       session_id: crypto.randomUUID(),
       user_id: userId,
       organization_id: organizationId,
+      formato: pieza.formato,
       url_nota: pieza.url,
       titular: pieza.titularNota,
       personas: pieza.etiquetas.map((e) => e.persona),

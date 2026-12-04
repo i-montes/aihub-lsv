@@ -6,7 +6,7 @@ import { armarEnCanva } from "@/lib/en-vivo/canva";
 import { conexionCanva } from "@/lib/en-vivo/conexiones";
 import { dibujarBase, dibujarEtiquetas } from "@/lib/en-vivo/plantilla";
 import { analizarFoto, fotoDeLaNota, fotoSubida, lienzoVacio, recortarAlLienzo } from "@/lib/en-vivo/foto";
-import { ALTO, componerConAjustes, SIN_AJUSTES } from "@/lib/en-vivo/geometria";
+import { ALTO, componerConAjustes, esFormato, type Formato, SIN_AJUSTES } from "@/lib/en-vivo/geometria";
 import type { ContextoModelo } from "@/lib/en-vivo/modelo";
 import { leerNota, textoPost } from "@/lib/en-vivo/nota";
 import type { Nota, Pieza } from "@/lib/en-vivo/tipos";
@@ -27,8 +27,14 @@ const txt = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max
 const lista = <T>(v: unknown, max: number, f: (x: any) => T): T[] => (Array.isArray(v) ? v.slice(0, max).map(f) : []);
 const idOk = (v: unknown) => (typeof v === "string" && esIdValido(v) ? v : null);
 
+/** Lo mínimo para no armar sobre basura: la pieza la manda el navegador. */
+export function esPieza(p: unknown): p is Pieza {
+  const x = p as Pieza | null;
+  return !!x && typeof x.url === "string" && typeof x.titular === "string" && typeof x.texto === "string" && Array.isArray(x.cabezas) && Array.isArray(x.etiquetas) && !!x.ajustes;
+}
+
 /**
- * La pieza que manda el navegador (en /cambios), limpia: largos y números acotados, ids de archivo
+ * La pieza que manda el navegador (en /cambios y /formato), limpia: largos y números acotados, ids de archivo
  * válidos, y el tamaño de la foto leído del archivo guardado, no el que dice el navegador. Con
  * medidas falsas, sharp falla con errores raros; así se trabaja siempre con las reales.
  */
@@ -46,6 +52,8 @@ export async function piezaConfiable(p: Pieza): Promise<Pieza> {
   const base = idOk(p.base?.archivo);
   return {
     ...p,
+    // Una pieza de antes de Silla Nacional no trae formato: era En Vivo.
+    formato: esFormato(p.formato) ? p.formato : "en-vivo",
     url: txt(p.url, 1000),
     titularNota: txt(p.titularNota, 400),
     titular: txt(p.titular, 300),
@@ -70,22 +78,23 @@ export async function piezaConfiable(p: Pieza): Promise<Pieza> {
 
 /**
  * De una pieza (parámetros) a su imagen. La base (foto, capa fija y titular) sólo se rehace si
- * cambió la foto, el encuadre o el titular; si sólo cambiaron las etiquetas, se redibujan sobre la
+ * cambió el formato, la foto, el encuadre o el titular; si sólo cambiaron las etiquetas, se redibujan sobre la
  * base guardada.
  *
  * La base se arma en el servidor con la plantilla de la casa (plantilla.ts). Canva sólo se usa si
- * la organización configuró una service app en Ajustes; es el plan B, no el camino normal.
+ * la organización configuró una service app en Ajustes; es el plan B, no el camino normal. Su
+ * plantilla es la de En Vivo: Silla Nacional siempre se arma con la plantilla de la casa.
  */
 export async function armar(pieza: Pieza, organizationId: string, progreso: Progreso): Promise<Pieza> {
   const pedidas = pieza.etiquetas;
   const g = pieza.foto
-    ? componerConAjustes(pieza.foto.ancho, pieza.foto.alto, pieza.cabezas, pedidas, pieza.ajustes)
+    ? componerConAjustes(pieza.foto.ancho, pieza.foto.alto, pieza.cabezas, pedidas, pieza.ajustes, pieza.formato)
     : null;
   const encuadre = g?.encuadre ?? null;
   const ubicadas = g?.etiquetas ?? [];
 
   const huella = createHash("sha256")
-    .update(JSON.stringify([pieza.foto?.archivo ?? null, encuadre, pieza.titular]))
+    .update(JSON.stringify([pieza.formato, pieza.foto?.archivo ?? null, encuadre, pieza.titular]))
     .digest("hex")
     .slice(0, 16);
 
@@ -94,7 +103,7 @@ export async function armar(pieza: Pieza, organizationId: string, progreso: Prog
 
   if (!fondo) {
     const recorte = pieza.foto && encuadre ? await recortarAlLienzo(pieza.foto, encuadre) : await lienzoVacio();
-    const canva = await conexionCanva(organizationId);
+    const canva = pieza.formato === "en-vivo" ? await conexionCanva(organizationId) : null;
     if (canva) {
       progreso("Armando la pieza en Canva");
       const r = await armarEnCanva(canva, recorte, pieza.titular, slug(pieza.titularNota));
@@ -104,7 +113,7 @@ export async function armar(pieza: Pieza, organizationId: string, progreso: Prog
       base = { archivo: await guardarArchivo(fondo, "png"), huella, avisos: [] };
     } else {
       progreso("Armando la pieza con la plantilla");
-      const r = await dibujarBase(recorte, pieza.titular);
+      const r = await dibujarBase(recorte, pieza.titular, pieza.formato);
       fondo = r.png;
       motor = "plantilla";
       diseno = null;
@@ -125,6 +134,8 @@ export type PedidoGenerar = {
   foto?: { datos: string; nombre: string } | null;
   /** Texto ya editado, para "cambiar foto" sin perder lo que el editor escribió. */
   texto?: string | null;
+  /** En Vivo si no viene. */
+  formato?: Formato;
 };
 
 /** Pieza nueva desde el link. `alLeer` recibe la nota y el texto apenas están, antes de la imagen. */
@@ -165,6 +176,7 @@ export async function generar(
   }
 
   const pieza: Pieza = {
+    formato: pedido.formato ?? "en-vivo",
     url: nota.url,
     titularNota: nota.titular,
     titular: nota.titular,
