@@ -630,6 +630,8 @@ export type AnalyticsEnVivo = {
   user_id?: string | null;
   organization_id?: string | null;
 
+  /** "en-vivo" o "silla-nacional": el último formato en que se armó la pieza */
+  formato?: string | null;
   url_nota?: string | null;
   titular?: string | null;
   personas?: string[] | null;

@@ -2,7 +2,7 @@ import { existsSync } from "fs";
 import path from "path";
 import sharp from "sharp";
 
-import { ANCHO, type Etiqueta } from "@/lib/en-vivo/geometria";
+import { ANCHO, type Etiqueta, type Formato } from "@/lib/en-vivo/geometria";
 
 /**
  * La pieza En Vivo armada en el servidor, igual a la plantilla de Canva
@@ -25,6 +25,11 @@ import { ANCHO, type Etiqueta } from "@/lib/en-vivo/geometria";
  *   entregó la redacción el 26 de noviembre de 2026). Si faltara, el titular cae a Anton (OFL),
  *   escalada para que sus mayúsculas midan lo mismo que las de MARTIN.
  *
+ * Silla Nacional («Plantilla Silla Nacional – app web (no editar)», DAHcx34XlV0, exportada el 4 de
+ * diciembre de 2026) usa la misma foto y la misma fuente con otra capa (`plantilla/capa-silla-nacional.png`:
+ * sillas del logo azules y el recuadro «HISTORIA») y el titular en x 55 (la caja; la tinta, en 58), desde y 828,6, 932 de ancho,
+ * tamaño 124.
+ *
  * El texto lo dibuja Pango a través de sharp con el archivo de cada fuente, sin depender de las
  * fuentes del sistema. Pango recorta la imagen a la tinta; para ubicar la línea base sin depender
  * de las letras, cada renglón lleva un "puntal" invisible (ÉgQ,) que fija el alto de la imagen.
@@ -34,17 +39,23 @@ const CARPETA = path.join(process.cwd(), "lib", "en-vivo", "plantilla");
 const FUENTES = path.join(CARPETA, "fuentes");
 
 const TITULAR = {
-  left: 68,
-  top: 831.6,
-  ancho: 931,
-  tamano: 110,
   interlineado: 0.94,
   color: "#e4dfd1",
   maxLineas: 4,
-  /** El tamaño baja hasta acá para que el titular quepa en 4 renglones. */
-  tamanoMinimo: 76,
   /** Proporción del alto de las mayúsculas de MARTIN respecto a su tamaño (63 px a 110). */
   mayusculasMartin: 0.573,
+};
+
+/**
+ * Lo que cambia de un formato a otro: la capa fija y dónde y de qué tamaño va el titular. El
+ * tamaño baja hasta `tamanoMinimo` para que el titular quepa en 4 renglones.
+ */
+const FORMATOS: Record<Formato, { capa: string; left: number; top: number; ancho: number; tamano: number; tamanoMinimo: number }> = {
+  "en-vivo": { capa: "capa.png", left: 68, top: 831.6, ancho: 931, tamano: 110, tamanoMinimo: 76 },
+  // En Canva la caja del titular empieza en x 55 y la tinta, 3 px después (el margen de la letra);
+  // Pango recorta a la tinta, así que se corre 3 px para que las letras caigan donde en Canva, y el
+  // ancho baja a 929 para no pasar del borde derecho de la caja (x 987).
+  "silla-nacional": { capa: "capa-silla-nacional.png", left: 58, top: 828.6, ancho: 929, tamano: 124, tamanoMinimo: 88 },
 };
 const COLOR_ETIQUETA = "#3d3d3d";
 const PUNTAL = "ÉgQ,";
@@ -114,13 +125,13 @@ async function hastaElBorde(png: Buffer, maximo: number): Promise<Buffer> {
 }
 
 /** Parte el titular en renglones que quepan en el ancho, sin cortar palabras. */
-async function partir(titular: string, f: Fuente, tamano: number): Promise<string[]> {
+async function partir(titular: string, f: Fuente, tamano: number, ancho: number): Promise<string[]> {
   const palabras = titular.toUpperCase().split(/\s+/).filter(Boolean);
   const lineas: string[] = [];
   for (const palabra of palabras) {
     const actual = lineas.at(-1);
     const prueba = actual ? `${actual} ${palabra}` : palabra;
-    if (actual && (await renglon(prueba, f, tamano, "#ffffff", false)).ancho > TITULAR.ancho) lineas.push(palabra);
+    if (actual && (await renglon(prueba, f, tamano, "#ffffff", false)).ancho > ancho) lineas.push(palabra);
     else if (actual) lineas[lineas.length - 1] = prueba;
     else lineas.push(palabra);
   }
@@ -131,22 +142,27 @@ async function partir(titular: string, f: Fuente, tamano: number): Promise<strin
  * La base de la pieza: foto ya recortada (1080x1350) + capa fija + titular. Es lo que hace Canva
  * cuando se usa; las etiquetas van aparte (`dibujarEtiquetas`) para poder moverlas sin rehacer esto.
  */
-export async function dibujarBase(fotoRecortada: Buffer, titular: string): Promise<{ png: Buffer; avisos: string[] }> {
+export async function dibujarBase(
+  fotoRecortada: Buffer,
+  titular: string,
+  formato: Formato = "en-vivo",
+): Promise<{ png: Buffer; avisos: string[] }> {
   const avisos: string[] = [];
-  const capas: sharp.OverlayOptions[] = [{ input: path.join(CARPETA, "capa.png"), top: 0, left: 0 }];
+  const fmt = FORMATOS[formato];
+  const capas: sharp.OverlayOptions[] = [{ input: path.join(CARPETA, fmt.capa), top: 0, left: 0 }];
 
   // Titular: baja de tamaño hasta caber en 4 renglones y en el ancho (una palabra sola, como un
   // link, puede ser más ancha que el renglón).
   const f = await fuenteTitular();
-  let tamano = TITULAR.tamano;
-  let lineas = await partir(titular, f, tamano);
+  let tamano = fmt.tamano;
+  let lineas = await partir(titular, f, tamano, fmt.ancho);
   const demasiadoAncho = async () => {
-    for (const l of lineas) if ((await renglon(l, f, tamano, "#ffffff", false)).ancho > TITULAR.ancho) return true;
+    for (const l of lineas) if ((await renglon(l, f, tamano, "#ffffff", false)).ancho > fmt.ancho) return true;
     return false;
   };
-  while ((lineas.length > TITULAR.maxLineas || (await demasiadoAncho())) && tamano > TITULAR.tamanoMinimo) {
+  while ((lineas.length > TITULAR.maxLineas || (await demasiadoAncho())) && tamano > fmt.tamanoMinimo) {
     tamano -= 6;
-    lineas = await partir(titular, f, tamano);
+    lineas = await partir(titular, f, tamano, fmt.ancho);
   }
   if (lineas.length > TITULAR.maxLineas) {
     avisos.push(`El titular ocupa ${lineas.length} renglones aun con la letra más pequeña: acórtalo para que quepa en ${TITULAR.maxLineas}.`);
@@ -154,11 +170,11 @@ export async function dibujarBase(fotoRecortada: Buffer, titular: string): Promi
   const base = await baseDe(f, tamano);
   let angostado = false;
   for (const [i, linea] of lineas.entries()) {
-    const lineaBase = TITULAR.top + (i + 1) * TITULAR.interlineado * tamano;
+    const lineaBase = fmt.top + (i + 1) * TITULAR.interlineado * tamano;
     // Una palabra que no cabe ni con la letra más pequeña se angosta al ancho del renglón.
-    const r = await caberEn(linea, f, tamano, TITULAR.color, TITULAR.ancho);
+    const r = await caberEn(linea, f, tamano, TITULAR.color, fmt.ancho);
     angostado ||= r.escala < 1;
-    capas.push({ input: await hastaElBorde(r.png, ANCHO - TITULAR.left), left: TITULAR.left, top: Math.round(lineaBase - base * r.escala) });
+    capas.push({ input: await hastaElBorde(r.png, ANCHO - fmt.left), left: fmt.left, top: Math.round(lineaBase - base * r.escala) });
   }
   if (angostado) avisos.push("Una palabra del titular no cabía en el renglón y se achicó: revisa cómo quedó o cámbiala.");
 

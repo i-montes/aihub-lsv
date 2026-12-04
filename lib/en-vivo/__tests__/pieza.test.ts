@@ -2,8 +2,11 @@ import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/en-vivo/almacen", async () => (await import("./almacen-memoria")).almacenEnMemoria());
-// Sin Canva configurada: la pieza se arma con la plantilla.
-vi.mock("@/lib/en-vivo/conexiones", () => ({ conexionCanva: async () => null }));
+// Sin Canva configurada (salvo donde se diga): la pieza se arma con la plantilla.
+const canva = { conexion: null as unknown };
+vi.mock("@/lib/en-vivo/conexiones", () => ({ conexionCanva: async () => canva.conexion }));
+const armarEnCanva = vi.fn();
+vi.mock("@/lib/en-vivo/canva", () => ({ armarEnCanva: (...a: unknown[]) => armarEnCanva(...a) }));
 vi.mock("@/lib/en-vivo/nota", () => ({ leerNota: vi.fn(), textoPost: vi.fn() }));
 
 import { archivos, pngLiso } from "./almacen-memoria";
@@ -17,6 +20,7 @@ async function guardarFoto(width: number, height: number) {
 }
 
 const pieza = (cambios: Partial<Pieza> = {}): Pieza => ({
+  formato: "en-vivo",
   url: "https://www.lasillavacia.com/nota",
   titularNota: "Nota",
   titular: "El Congreso hunde la reforma",
@@ -36,7 +40,11 @@ const pieza = (cambios: Partial<Pieza> = {}): Pieza => ({
   ...cambios,
 });
 
-beforeEach(() => archivos.clear());
+beforeEach(() => {
+  archivos.clear();
+  canva.conexion = null;
+  armarEnCanva.mockReset();
+});
 
 describe("piezaConfiable", () => {
   it("toma el tamaño de la foto del archivo guardado, no del navegador", async () => {
@@ -67,6 +75,13 @@ describe("piezaConfiable", () => {
     expect(p.base).toBeNull();
     expect(p.imagen).toBeNull();
     expect(p.motor).toBe("plantilla");
+  });
+
+  it("deja el formato si es uno conocido y, si no, toma En Vivo", async () => {
+    expect((await piezaConfiable(pieza({ formato: "silla-nacional" }))).formato).toBe("silla-nacional");
+    expect((await piezaConfiable(pieza({ formato: "otro" as Pieza["formato"] }))).formato).toBe("en-vivo");
+    const { formato: _, ...sinFormato } = pieza();
+    expect((await piezaConfiable(sinFormato as Pieza)).formato).toBe("en-vivo");
   });
 
   it("si la foto ya no está, lo dice", async () => {
@@ -106,6 +121,33 @@ describe("armar", () => {
       expect(movida.base?.archivo).toBe(primera.base?.archivo);
       expect(pasos).toEqual(["Poniendo las etiquetas"]);
       expect(movida.imagen).not.toBe(primera.imagen);
+    },
+    60_000,
+  );
+
+  it(
+    "cambiar de formato rehace la base; volver al primero da la misma huella",
+    async () => {
+      const archivo = await guardarFoto(1600, 1000);
+      const enVivo = await armar(pieza({ foto: { archivo, ancho: 1600, alto: 1000, nombre: "" } }), "org", () => {});
+      const nacional = await armar({ ...enVivo, formato: "silla-nacional" }, "org", () => {});
+      expect(nacional.base?.huella).not.toBe(enVivo.base?.huella);
+      expect(nacional.base?.archivo).not.toBe(enVivo.base?.archivo);
+      expect(nacional.ubicadas).toHaveLength(1);
+      const otraVez = await armar({ ...nacional, formato: "en-vivo" }, "org", () => {});
+      expect(otraVez.base?.huella).toBe(enVivo.base?.huella);
+    },
+    60_000,
+  );
+
+  it(
+    "Silla Nacional no usa Canva aunque esté configurada",
+    async () => {
+      canva.conexion = { token: "x" };
+      const p = await armar(pieza({ formato: "silla-nacional", cabezas: [], etiquetas: [] }), "org", () => {});
+      expect(armarEnCanva).not.toHaveBeenCalled();
+      expect(p.motor).toBe("plantilla");
+      expect(p.diseno).toBeNull();
     },
     60_000,
   );
